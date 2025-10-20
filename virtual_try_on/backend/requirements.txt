@@ -1,0 +1,8 @@
+Flask==2.2.2
+Werkzeug==2.2.2
+diffusers
+transformers
+accelerate
+torch
+Pillow
+ffmpeg-python
