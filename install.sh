@@ -82,10 +82,10 @@ echo ""
 echo -e "2. Start the Flask server:"
 echo -e "   ${YELLOW}python virtual_try_on/backend/app.py${NC}"
 echo ""
-echo -e "3. Open your browser and go to:"
-echo -e "   ${GREEN}http://127.0.0.1:5000${NC}"
+echo -e "3. Open your browser and check the terminal output."
+print_info "The application will automatically find a free port and print the correct address to the console."
 echo ""
-print_warning "Note: The first time you run the server, it may take several minutes to download the AI models."
+print_warning "Note: The first time you run the server, it may take several minutes to download and load the AI models."
 print_info "------------------------------------------------------------"
 
 exit 0

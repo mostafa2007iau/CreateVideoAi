@@ -3,6 +3,7 @@ import os
 import torch
 import ffmpeg
 import uuid
+import socket
 from flask import Flask, request, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
 from diffusers import StableDiffusionXLImg2ImgPipeline
@@ -83,7 +84,6 @@ def generate_video_endpoint():
     if not pipe:
         return jsonify({'error': 'AI model is not available. Check server logs.'}), 503
 
-    # ... (rest of the input handling code is the same)
     image_file = request.files['image']
     model_type = request.form.get('model_type', 'woman')
     user_prompt = request.form.get('prompt', 'wearing the provided clothing')
@@ -100,20 +100,18 @@ def generate_video_endpoint():
 
     ip_adapter_image = load_image(clothing_image_path)
 
-    # 1. Generate a base model image (without IP-Adapter)
     print("Step 1: Generating a base model image...")
     base_model_prompt = f"A full-body photo of a {model_type} standing against a plain background, neutral pose."
-    pipe.set_ip_adapter_scale(0.0) # Turn off IP-Adapter
+    pipe.set_ip_adapter_scale(0.0)
     base_model_image = pipe(
         prompt=base_model_prompt,
-        image=Image.new('RGB', (1024, 1024), 'gray'), # Start from a neutral canvas
+        image=Image.new('RGB', (1024, 1024), 'gray'),
         num_inference_steps=20,
         strength=1.0,
     ).images[0]
 
-    # 2. Generate video frames using the base model and IP-Adapter
     print("Step 2: Generating video frames with virtual try-on...")
-    pipe.set_ip_adapter_scale(0.7) # Turn on IP-Adapter
+    pipe.set_ip_adapter_scale(0.7)
     prompts = generate_smart_prompts(user_prompt, model_type, scenario, num_frames)
 
     generated_image_paths = []
@@ -123,7 +121,7 @@ def generate_video_endpoint():
             generated_image = pipe(
                 prompt=prompt,
                 ip_adapter_image=ip_adapter_image,
-                image=base_model_image, # CRITICAL FIX: Use the generated model as the base image
+                image=base_model_image,
                 num_inference_steps=30,
                 strength=0.8,
             ).images[0]
@@ -139,7 +137,6 @@ def generate_video_endpoint():
     if not generated_image_paths:
         return jsonify({'error': 'Could not generate any images.'}), 500
 
-    # 3. Create the final video
     print("Step 3: Creating the final video...")
     video_filename = f"final_video_{session_id}.mp4"
     video_path = os.path.join(app.config['FINAL_VIDEOS_FOLDER'], video_filename)
@@ -156,5 +153,21 @@ def generate_video_endpoint():
         'video_url': video_url
     })
 
+def find_free_port(start_port=5000):
+    for port in range(start_port, 65535):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(('0.0.0.0', port))
+                return port
+            except OSError:
+                continue
+    raise IOError("No free ports found.")
+
 if __name__ == '__main__':
-    app.run(host='0.0.0.0', port=5000)
+    host = '0.0.0.0'
+    port = find_free_port()
+    print("============================================================")
+    print(f"Starting server on http://{host}:{port}")
+    print(f"Access the application at http://127.0.0.1:{port}")
+    print("============================================================")
+    app.run(host=host, port=port)

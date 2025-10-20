@@ -133,11 +133,14 @@ The server will start, and it may take several minutes to download and load the 
 
 ### 5. Access the Web Interface
 
-Open your web browser and navigate to the following address:
+The application will automatically find a free port starting from `5000` and print the correct address to the console. Look for a message like this in your terminal:
 
-[http://127.0.0.1:5000](http://127.0.0.1:5000)
+```
+Starting server on http://0.0.0.0:5001
+Access the application at http://127.0.0.1:5001
+```
 
-You should now see the application's user interface and can start generating videos.
+Open your web browser and navigate to the address shown in the terminal (e.g., `http://127.0.0.1:5001`).
 
 ---
 ## (فارسی) راهنمای نصب قدم به قدم
@@ -186,8 +189,11 @@ python virtual_try_on/backend/app.py
 
 ### ۵. دسترسی به رابط کاربری وب
 
-مرورگر وب خود را باز کرده و به آدرس زیر بروید:
+برنامه به طور خودکار یک پورت آزاد را از `5000` به بالا پیدا کرده و آدرس صحیح را در کنسول چاپ می‌کند. در ترمینال خود به دنبال پیامی مانند این باشید:
 
-[http://127.0.0.1:5000](http://127.0.0.1:5000)
+```
+Starting server on http://0.0.0.0:5001
+Access the application at http://127.0.0.1:5001
+```
 
-اکنون باید رابط کاربری برنامه را مشاهده کنید و می‌توانید فرآیند ساخت ویدئو را آغاز نمایید.
+مرورگر وب خود را باز کرده و به آدرسی که در ترمینال نمایش داده شده است (مثلاً `http://127.0.0.1:5001`) بروید.
