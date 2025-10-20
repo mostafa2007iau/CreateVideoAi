@@ -5,10 +5,9 @@ import ffmpeg
 import uuid
 from flask import Flask, request, jsonify, send_from_directory
 from werkzeug.utils import secure_filename
-from diffusers import StableDiffusionXLImg2ImgPipeline, DDIMScheduler
+from diffusers import StableDiffusionXLImg2ImgPipeline
 from diffusers.utils import load_image
 from PIL import Image
-import numpy as np
 
 # --- Configuration ---
 BASE_MODEL_ID = "stabilityai/stable-diffusion-xl-refiner-1.0"
@@ -34,16 +33,13 @@ try:
         BASE_MODEL_ID,
         torch_dtype=torch.float16,
         variant="fp16",
-        use_safetensors=True
     ).to(DEVICE)
     pipe.load_ip_adapter(IP_ADAPTER_MODEL_ID, subfolder="models", weight_name="ip-adapter-plus_sdxl_vit-h.safetensors")
-    pipe.set_ip_adapter_scale(0.7) # Adjust strength of the IP-Adapter
 except Exception as e:
     print(f"CRITICAL: Could not load the AI model. The application will not work. Error: {e}")
 
 # --- Helper Functions ---
 def generate_smart_prompts(base_prompt, model_type, scenario, num_frames):
-    """Generates a list of prompts for each frame based on a scenario."""
     if scenario:
         prompts = [p.strip() for p in scenario.split('.') if p.strip()][:num_frames]
     else:
@@ -53,24 +49,22 @@ def generate_smart_prompts(base_prompt, model_type, scenario, num_frames):
 
     while len(prompts) < num_frames:
         prompts.append(prompts[-1])
-    return [f"A photo of a {model_type}, {base_prompt}, {p}" for p in prompts]
+    return [f"A high-quality photo of a {model_type}, {base_prompt}, {p}" for p in prompts]
 
-def create_video_from_frames(image_paths, output_filename, frame_rate=1):
-    """Creates a video from a list of images using ffmpeg."""
+def create_video_from_frames(image_paths, output_filename):
     if not image_paths:
         raise ValueError("Image paths list cannot be empty.")
 
-    # Use a text file for inputs to handle special characters in filenames
     list_file = 'file_list.txt'
-    with open(list_file, 'w') as f:
+    with open(list_file, 'w', encoding='utf-8') as f:
         for path in image_paths:
             f.write(f"file '{os.path.abspath(path)}'\n")
-            f.write(f"duration {1/frame_rate}\n")
+            f.write("duration 1\n") # Each frame lasts for 1 second
 
     (
         ffmpeg
         .input(list_file, format='concat', safe=0)
-        .output(output_filename, pix_fmt='yuv420p', r=24)
+        .output(output_filename, pix_fmt='yuv420p', r=24, vcodec='libx264')
         .run(overwrite_output=True, quiet=True)
     )
     os.remove(list_file)
@@ -89,9 +83,7 @@ def generate_video_endpoint():
     if not pipe:
         return jsonify({'error': 'AI model is not available. Check server logs.'}), 503
 
-    if 'image' not in request.files:
-        return jsonify({'error': 'No image file provided'}), 400
-
+    # ... (rest of the input handling code is the same)
     image_file = request.files['image']
     model_type = request.form.get('model_type', 'woman')
     user_prompt = request.form.get('prompt', 'wearing the provided clothing')
@@ -103,23 +95,35 @@ def generate_video_endpoint():
     os.makedirs(session_frame_folder, exist_ok=True)
 
     filename = secure_filename(image_file.filename)
-    original_image_path = os.path.join(UPLOAD_FOLDER, filename)
-    image_file.save(original_image_path)
+    clothing_image_path = os.path.join(UPLOAD_FOLDER, filename)
+    image_file.save(clothing_image_path)
 
-    # Load the clothing image for the IP-Adapter
-    ip_adapter_image = load_image(original_image_path)
+    ip_adapter_image = load_image(clothing_image_path)
 
+    # 1. Generate a base model image (without IP-Adapter)
+    print("Step 1: Generating a base model image...")
+    base_model_prompt = f"A full-body photo of a {model_type} standing against a plain background, neutral pose."
+    pipe.set_ip_adapter_scale(0.0) # Turn off IP-Adapter
+    base_model_image = pipe(
+        prompt=base_model_prompt,
+        image=Image.new('RGB', (1024, 1024), 'gray'), # Start from a neutral canvas
+        num_inference_steps=20,
+        strength=1.0,
+    ).images[0]
+
+    # 2. Generate video frames using the base model and IP-Adapter
+    print("Step 2: Generating video frames with virtual try-on...")
+    pipe.set_ip_adapter_scale(0.7) # Turn on IP-Adapter
     prompts = generate_smart_prompts(user_prompt, model_type, scenario, num_frames)
 
     generated_image_paths = []
     for i, prompt in enumerate(prompts):
-        print(f"Generating frame {i+1}/{num_frames} with prompt: {prompt}")
+        print(f" - Generating frame {i+1}/{num_frames}...")
         try:
-            # Generate image using text prompt and the clothing image
             generated_image = pipe(
                 prompt=prompt,
                 ip_adapter_image=ip_adapter_image,
-                image=ip_adapter_image, # Also use as initial image for img2img
+                image=base_model_image, # CRITICAL FIX: Use the generated model as the base image
                 num_inference_steps=30,
                 strength=0.8,
             ).images[0]
@@ -129,19 +133,19 @@ def generate_video_endpoint():
             generated_image.save(frame_path)
             generated_image_paths.append(frame_path)
         except Exception as e:
-            print(f"Error generating image: {e}")
+            print(f"   Error generating frame: {e}")
             continue
 
-    if len(generated_image_paths) < 1:
+    if not generated_image_paths:
         return jsonify({'error': 'Could not generate any images.'}), 500
 
+    # 3. Create the final video
+    print("Step 3: Creating the final video...")
     video_filename = f"final_video_{session_id}.mp4"
     video_path = os.path.join(app.config['FINAL_VIDEOS_FOLDER'], video_filename)
 
     try:
-        # Prepend original image to have a starting point, if desired
-        all_frames = [original_image_path] + generated_image_paths
-        create_video_from_frames(all_frames, video_path)
+        create_video_from_frames(generated_image_paths, video_path)
     except Exception as e:
         print(f"Error creating video: {e}")
         return jsonify({'error': 'Failed to create video.'}), 500

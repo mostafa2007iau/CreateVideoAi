@@ -1,0 +1,17 @@
+
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Log files
+*.log
+
+# Uploaded and generated files
+uploads/
+generated_frames/
+final_videos/
+file_list.txt
+
+# Scratch directory
+jules-scratch/
